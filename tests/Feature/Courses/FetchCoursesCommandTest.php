@@ -375,3 +375,53 @@ it('reuses a course whose name differs only in spacing', function () {
     expect(Course::query()->where('term', '2025B')->count())->toBe(1)
         ->and($existing->classes()->count())->toBe(1);
 });
+
+it('removes class dates that were moved or dropped on re-run', function () {
+    $page = fn (string $dates): string => <<<HTML
+    <html><body><div class="row">
+        <div class="card h-100">
+            <div class="card-body">
+                <h4 class="card-title">01.測試課程丙</h4>
+                <h6 class="card-subtitle mb-2">時間：09:00~10:50</h6>
+            </div>
+            <div class="card-footer">
+                <class_icon><a href="https://example.test/room"><img src="images/zzz001.png" alt="zzz001" /></a></class_icon>
+                <h5><c1text>測試教師乙老師</c1text></h5>
+                <h6><c3text>{$dates}</c3text></h6>
+            </div>
+        </div>
+    </div></body></html>
+    HTML;
+
+    Http::fakeSequence('vc.nou.edu.tw/vc1/*')
+        ->push($page('09/21、10/19、11/23、12/14'))
+        ->push($page('09/21、10/19、11/23、12/22'));
+    Http::fake(['vc.nou.edu.tw/*' => Http::response('<html><body></body></html>', 200)]);
+
+    $this->artisan('course:fetch', ['term' => '2026A'])->assertSuccessful();
+
+    $class = CourseClass::query()->sole();
+    $untouchedId = $class->schedules()->where('date', '2026-09-21')->value('id');
+
+    $this->artisan('course:fetch', ['term' => '2026A'])->assertSuccessful();
+
+    expect($class->schedules()->orderBy('date')->pluck('date')->map->format('Y-m-d')->all())
+        ->toBe(['2026-09-21', '2026-10-19', '2026-11-23', '2026-12-22'])
+        ->and($class->schedules()->where('date', '2026-09-21')->value('id'))->toBe($untouchedId);
+});
+
+it('keeps class dates when the class page cannot be fetched', function () {
+    $vc1Html = file_get_contents(__DIR__.'/../../fixtures/vc1_sample.html');
+
+    Http::fakeSequence('vc.nou.edu.tw/vc1/*')
+        ->push($vc1Html)
+        ->push('', 500);
+    Http::fake(['vc.nou.edu.tw/*' => Http::response('<html><body></body></html>', 200)]);
+
+    $this->artisan('course:fetch', ['term' => '2025B'])->assertSuccessful();
+    $count = ClassSchedule::query()->count();
+
+    $this->artisan('course:fetch', ['term' => '2025B'])->assertSuccessful();
+
+    expect(ClassSchedule::query()->count())->toBe($count);
+});

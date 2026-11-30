@@ -38,6 +38,9 @@ final class FetchCoursesCommand extends Command
         /** @var array<string, string|null> */
         $htmlCache = [];
 
+        /** @var array<int, list<string>> */
+        $datesByClassId = [];
+
         foreach ($this->sourcesForTerm($term) as $url => $type) {
             // Strip fragment identifiers for actual HTTP fetching
             $fetchUrl = preg_replace('/#.*$/', '', $url) ?? $url;
@@ -103,6 +106,7 @@ final class FetchCoursesCommand extends Command
 
                         if ($date !== null) {
                             $dateStr = $date->format('Y-m-d');
+                            $datesByClassId[$courseClass->id][] = $dateStr;
                             $sessionNumber = $index + 1;
                             $override = $classData['schedule_time_overrides'][$sessionNumber] ?? null;
 
@@ -130,9 +134,38 @@ final class FetchCoursesCommand extends Command
             $this->info('  Parsed '.count($courses).' courses');
         }
 
+        $removedDates = $this->removeVanishedDates($datesByClassId);
+
+        if ($removedDates > 0) {
+            $this->info("Removed {$removedDates} class dates no longer listed");
+        }
+
         $this->info("Done! Total: {$totalCourses} course entries, {$totalClasses} classes");
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Delete the dates of every fetched class that the pages no longer list,
+     * e.g. a session moved from 12/14 to 12/22. Dates are collected over the
+     * whole run because one class can be built from several cards (summer
+     * terms fold every card of a course into 不分班). Classes that were not
+     * on any fetched page, or whose dates could not be read, are left alone.
+     *
+     * @param  array<int, list<string>>  $datesByClassId
+     */
+    private function removeVanishedDates(array $datesByClassId): int
+    {
+        $removed = 0;
+
+        foreach ($datesByClassId as $classId => $dates) {
+            $removed += DB::table('class_schedules')
+                ->where('class_id', $classId)
+                ->whereNotIn('date', array_values(array_unique($dates)))
+                ->delete();
+        }
+
+        return $removed;
     }
 
     /**
