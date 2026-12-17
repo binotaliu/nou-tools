@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Carbon;
 use Pest\Arch\Contracts\ArchExpectation;
 use Pest\Arch\Expectations\Targeted;
@@ -56,6 +57,21 @@ uses()->beforeEach(function (): void {
 uses()->beforeEach(function (): void {
     config(['csp.enabled_while_hot_reloading' => true]);
 })->in('Feature', 'Browser');
+
+/*
+|--------------------------------------------------------------------------
+| No Rate Limiting In Browser Tests
+|--------------------------------------------------------------------------
+|
+| Inline `throttle:n,m` limits share one counter per visitor, so whether a
+| page's background requests use up a stricter route's allowance depends on
+| timing. Feature tests keep the middleware and are where limits are tested.
+|
+*/
+
+uses()->beforeEach(function (): void {
+    $this->withoutMiddleware(ThrottleRequests::class);
+})->in('Browser');
 
 /*
 |--------------------------------------------------------------------------
