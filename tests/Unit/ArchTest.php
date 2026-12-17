@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\ThrottleRequestsPerRoute;
 use App\Models\Announcement;
 use App\Models\CafeStickyNote;
 use App\Models\CalendarDay;
@@ -51,6 +52,9 @@ arch()->preset()->strict()
     ->ignoring([
         // Base controller class, meant to be extended.
         Controller::class,
+
+        // Overrides the framework's protected request signature hook.
+        ThrottleRequestsPerRoute::class,
 
         // Override Eloquent's protected `casts()` / `booted()` hooks, per Laravel convention.
         Announcement::class,
